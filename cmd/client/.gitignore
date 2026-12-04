@@ -1,0 +1,18 @@
+# ログファイル・一時出力
+*.jsonl
+*.log
+
+# TLSテスト用の証明書・鍵ファイル（誤コミット防止）
+*.pem
+*.key
+*.crt
+
+# ビルドバイナリ
+server
+client
+*.exe
+
+# IDE / OS ファイル
+.DS_Store
+.idea/
+.vscode/
