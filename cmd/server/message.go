@@ -63,6 +63,5 @@ func (msg EUCJPMessage) Format() (encodingName string, text string) {
 }
 
 func (msg UTF8Message) Format() (encodingName string, text string) {
-	//return "UTF-8", string(msg)
-	return "UTF-8", string(msg) //わざと文字化けを起こす
+	return "UTF-8", string(msg)
 }
