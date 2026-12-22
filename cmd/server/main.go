@@ -7,18 +7,23 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"http-logger-app/internal/store"
 )
 
+const commonJapaneseMessage = "リクエストデータを記録しました"
+
 type ServerApp struct {
 	recordStore store.RecordStore
 	maxBodySize int64
+	reqCounter  atomic.Uint64
 }
 
 func NewServerApp(s store.RecordStore) *ServerApp {
@@ -26,6 +31,36 @@ func NewServerApp(s store.RecordStore) *ServerApp {
 		recordStore: s,
 		maxBodySize: 10 << 20, // 10MB上限
 	}
+}
+
+func extractClientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		for i := 0; i < len(xff); i++ {
+			if xff[i] == ',' {
+				return xff[:i]
+			}
+		}
+		return xff
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (a *ServerApp) buildRotatingMessage() (encodingName string, msgText string) {
+	n := a.reqCounter.Add(1)
+	var msg EncodedMessage
+	switch n % 3 {
+	case 1:
+		msg = NewSJISMessage(commonJapaneseMessage)
+	case 2:
+		msg = NewEUCJPMessage(commonJapaneseMessage)
+	default:
+		msg = NewUTF8Message(commonJapaneseMessage)
+	}
+	return msg.Format()
 }
 
 func (a *ServerApp) handleIngest(w http.ResponseWriter, r *http.Request) {
@@ -40,9 +75,10 @@ func (a *ServerApp) handleIngest(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	headers := r.Header.Clone()
 	bodyStr := string(bodyBytes)
+	ts := store.NowRFC3339()
 
 	captured := store.CapturedRequest{
-		Timestamp:   store.NowRFC3339(),
+		Timestamp:   ts,
 		Method:      r.Method,
 		Path:        r.URL.Path,
 		Query:       query,
@@ -56,6 +92,11 @@ func (a *ServerApp) handleIngest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "failed to save request", http.StatusInternalServerError)
 		return
 	}
+
+	// 1行で標準出力: タイムスタンプ 受信完了: クライアントIPアドレス エンコード情報 サーバ側での任意のメッセージ
+	clientIP := extractClientIP(r)
+	encName, serverMsg := a.buildRotatingMessage()
+	fmt.Printf("%s 受信完了: %s %s %s\n", ts, clientIP, encName, serverMsg)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

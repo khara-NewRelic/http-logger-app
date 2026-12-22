@@ -81,6 +81,11 @@ go run ./cmd/server \
   -dsn 'appuser:StrongPassword123!@tcp(127.0.0.1:3306)/request_logs?parseTime=true&charset=utf8mb4'
 ```
 
+メンテナンス用コマンド(mySQLではなくファイルに出力)
+```sh
+go run ./cmd/server -addr :8080 -storage file -log ./received_requests.jsonl
+```
+
 ##### Step5-2. クライアントを起動して定期送信
 ```sh
 go run ./cmd/client -url http://localhost:8080/ingest -interval 2s
