@@ -51,15 +51,18 @@ func NewUTF8Message(plainUTF8 string) UTF8Message {
 }
 
 func (msg SJISMessage) Format() (encodingName string, text string) {
-	decoded := mustDecodeToUTF8(japanese.ShiftJIS.NewDecoder(), []byte(msg))
-	return "Shift-JIS", decoded
+	//decoded := mustDecodeToUTF8(japanese.ShiftJIS.NewDecoder(), []byte(msg))
+	//return "Shift-JIS", decoded
+	return "Shift-JIS", string(msg) //わざと文字化けを起こす
 }
 
 func (msg EUCJPMessage) Format() (encodingName string, text string) {
-	decoded := mustDecodeToUTF8(japanese.EUCJP.NewDecoder(), []byte(msg))
-	return "EUC-JP", decoded
+	//decoded := mustDecodeToUTF8(japanese.EUCJP.NewDecoder(), []byte(msg))
+	//return "EUC-JP", decoded
+	return "EUC-JP", string(msg) //わざと文字化けを起こす
 }
 
 func (msg UTF8Message) Format() (encodingName string, text string) {
-	return "UTF-8", string(msg)
+	//return "UTF-8", string(msg)
+	return "UTF-8", string(msg) //わざと文字化けを起こす
 }
