@@ -63,7 +63,7 @@ git clone https://github.com/khara-NewRelic/http-logger-app.git
 cd http-logger-app
 ```
 
-#### Step4. Go プロジェクト側の準備（ドライバ追加）
+#### Step4. Go プロジェクト側の準備（ドライバ追加）- この作業不要かも...
 プロジェクトルート（go.mod があるディレクトリ）に移動し、go-sql-driver/mysql を導入します（Go 1.25 以上が前提です）。
 ```sh
 go mod tidy

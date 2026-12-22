@@ -8,8 +8,8 @@
 *.crt
 
 # ビルドバイナリ
-server
-client
+/server
+/client
 *.exe
 
 # IDE / OS ファイル
