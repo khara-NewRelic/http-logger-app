@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -36,14 +37,18 @@ func (a *ServerApp) handleIngest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 将来ここで bodyBytes / query / headers を正規化して SHA-256 ハッシュ化する想定
+	query := r.URL.Query()
+	headers := r.Header.Clone()
+	bodyStr := string(bodyBytes)
+
 	captured := store.CapturedRequest{
-		Timestamp: store.NowRFC3339(),
-		Method:    r.Method,
-		Path:      r.URL.Path,
-		Query:     r.URL.Query(),
-		Headers:   r.Header.Clone(),
-		Body:      string(bodyBytes),
+		Timestamp:   store.NowRFC3339(),
+		Method:      r.Method,
+		Path:        r.URL.Path,
+		Query:       query,
+		Headers:     headers,
+		Body:        bodyStr,
+		ContentHash: store.ComputeHash(r.Method, r.URL.Path, query, headers, bodyStr),
 	}
 
 	if err := a.recordStore.Save(r.Context(), captured); err != nil {
@@ -54,29 +59,72 @@ func (a *ServerApp) handleIngest(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(`{"status":"ok"}`))
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"status":       "ok",
+		"content_hash": captured.ContentHash,
+	})
+}
+
+func (a *ServerApp) handleCount(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	count, err := a.recordStore.Count(r.Context())
+	if err != nil {
+		log.Printf("件数取得エラー: %v", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]int64{
+		"count": count,
+	})
 }
 
 func main() {
 	addr := flag.String("addr", ":8080", "リッスンするアドレスとポート (例: :8080)")
-	logFile := flag.String("log", "requests.jsonl", "1行ログを保存するファイルパス")
+	storageType := flag.String("storage", "file", "保存先ストア種別 (file または mysql)")
+	logFile := flag.String("log", "requests.jsonl", "storage=file 時の1行ログファイルパス")
+	dsn := flag.String("dsn", "", "storage=mysql 時のMySQL DSN (例: user:pass@tcp(127.0.0.1:3306)/request_logs?parseTime=true&charset=utf8mb4)")
 	certFile := flag.String("cert", "", "HTTPS用 TLS 証明書ファイルパス (指定時HTTPS)")
 	keyFile := flag.String("key", "", "HTTPS用 TLS 秘密鍵ファイルパス (指定時HTTPS)")
 	flag.Parse()
 
-	fileStore, err := store.NewFileStore(*logFile)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var (
+		recStore store.RecordStore
+		err      error
+	)
+
+	switch *storageType {
+	case "file":
+		recStore, err = store.NewFileStore(*logFile)
+	case "mysql":
+		if *dsn == "" {
+			log.Fatal("storage=mysql の場合は -dsn を指定してください")
+		}
+		recStore, err = store.NewMySQLStore(ctx, *dsn)
+	default:
+		log.Fatalf("未対応の -storage 指定です: %s (file または mysql を指定)", *storageType)
+	}
 	if err != nil {
 		log.Fatalf("ストア初期化失敗: %v", err)
 	}
 	defer func() {
-		if err := fileStore.Close(); err != nil {
+		if err := recStore.Close(); err != nil {
 			log.Printf("ストアクローズエラー: %v", err)
 		}
 	}()
 
-	app := NewServerApp(fileStore)
+	app := NewServerApp(recStore)
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("/count", app.handleCount)
 	mux.HandleFunc("/", app.handleIngest)
 
 	srv := &http.Server{
@@ -87,16 +135,13 @@ func main() {
 		WriteTimeout:      30 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	go func() {
 		var serveErr error
 		if *certFile != "" && *keyFile != "" {
-			log.Printf("HTTPSサーバ起動中: https://localhost%s (log=%s)", *addr, *logFile)
+			log.Printf("HTTPSサーバ起動中: https://localhost%s (storage=%s)", *addr, *storageType)
 			serveErr = srv.ListenAndServeTLS(*certFile, *keyFile)
 		} else {
-			log.Printf("HTTPサーバ起動中: http://localhost%s (log=%s)", *addr, *logFile)
+			log.Printf("HTTPサーバ起動中: http://localhost%s (storage=%s)", *addr, *storageType)
 			serveErr = srv.ListenAndServe()
 		}
 		if serveErr != nil && serveErr != http.ErrServerClosed {

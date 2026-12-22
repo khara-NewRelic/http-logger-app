@@ -2,34 +2,77 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
-// CapturedRequest は受信したHTTPリクエストの記録データです。
 type CapturedRequest struct {
-	Timestamp string              `json:"timestamp"`
-	Method    string              `json:"method"`
-	Path      string              `json:"path"`
-	Query     map[string][]string `json:"query"`
-	Headers   map[string][]string `json:"headers"`
-	Body      string              `json:"body"`
-	// 将来拡張用:
-	// ContentHash string `json:"content_hash,omitempty"`
+	Timestamp   string              `json:"timestamp"`
+	Method      string              `json:"method"`
+	Path        string              `json:"path"`
+	Query       map[string][]string `json:"query"`
+	Headers     map[string][]string `json:"headers"`
+	Body        string              `json:"body"`
+	ContentHash string              `json:"content_hash"`
 }
 
-// RecordStore はリクエスト記録の保存・参照を抽象化するインターフェースです。
-// 将来的に MySQLStore を実装して差し替えたり、ハッシュ計算を挟んだりできます。
+// ComputeHash は method, path, query, headers, body から決定論的な SHA-256 ハッシュを生成します。
+func ComputeHash(method, path string, query, headers map[string][]string, body string) string {
+	var b strings.Builder
+	b.WriteString("method=")
+	b.WriteString(method)
+	b.WriteString("\npath=")
+	b.WriteString(path)
+	b.WriteString("\nquery=")
+	b.WriteString(formatSortedMultiMap(query))
+	b.WriteString("\nheaders=")
+	b.WriteString(formatSortedMultiMap(headers))
+	b.WriteString("\nbody=")
+	b.WriteString(body)
+
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])
+}
+
+func formatSortedMultiMap(m map[string][]string) string {
+	if len(m) == 0 {
+		return "{}"
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var sb strings.Builder
+	sb.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			sb.WriteByte(',')
+		}
+		sb.WriteString(k)
+		sb.WriteByte('=')
+		vals := append([]string(nil), m[k]...)
+		sort.Strings(vals)
+		sb.WriteString(strings.Join(vals, "|"))
+	}
+	sb.WriteByte('}')
+	return sb.String()
+}
+
 type RecordStore interface {
 	Save(ctx context.Context, req CapturedRequest) error
 	Count(ctx context.Context) (int64, error)
 	Close() error
 }
 
-// FileStore は指定ファイルに1行JSONとして追記する実装です。
 type FileStore struct {
 	mu   sync.Mutex
 	file *os.File
@@ -58,9 +101,8 @@ func (s *FileStore) Save(_ context.Context, req CapturedRequest) error {
 	return nil
 }
 
-// Count はファイルストアでは未対応（MySQL実装時にレコード数を返す想定）
 func (s *FileStore) Count(_ context.Context) (int64, error) {
-	return 0, fmt.Errorf("FileStore ではレコード数取得は未実装です（MySQL実装で対応予定）")
+	return 0, fmt.Errorf("FileStore ではレコード数取得は未実装です")
 }
 
 func (s *FileStore) Close() error {
