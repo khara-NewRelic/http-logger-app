@@ -95,3 +95,32 @@ go run ./cmd/client -url http://localhost:8080/ingest -interval 2s
 ```sh
 curl http://localhost:8080/count
 ```
+
+## メモ - ログの文字化け機能
+
+サーバ側の標準出力される内容をUTF-8に統一したい場合、message.goの内容を変更することで修正可能
+1. decoded = ...の行のコメントを外す
+2. コメントされているreturn ...の行のコメントを外す
+3. もう一方のretun ...の行をコメントに入れる
+
+```go
+func (msg SJISMessage) Format() (encodingName string, text string) {
+	//decoded := mustDecodeToUTF8(japanese.ShiftJIS.NewDecoder(), []byte(msg))
+	//return "Shift-JIS", decoded
+	return "Shift-JIS", string(msg) //わざと文字化けを起こす
+}
+
+func (msg EUCJPMessage) Format() (encodingName string, text string) {
+	//decoded := mustDecodeToUTF8(japanese.EUCJP.NewDecoder(), []byte(msg))
+	//return "EUC-JP", decoded
+	return "EUC-JP", string(msg) //わざと文字化けを起こす
+}
+
+func (msg UTF8Message) Format() (encodingName string, text string) {
+	//return "UTF-8", string(msg)
+	return "UTF-8", string(msg) //わざと文字化けを起こす
+}
+```
+
+### 補足
+
