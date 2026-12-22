@@ -1,43 +1,11 @@
-
-### このツールの起動方法
-#### Step1. MySQLモードでサーバを起動
-```sh
-go run ./cmd/server \
-  -addr :8080 \
-  -storage mysql \
-  -dsn "appuser:apppass@tcp(127.0.0.1:3306)/request_logs?parseTime=true&charset=utf8mb4"
-```
-
-#### Step2. クライアントを起動して定期送信
-```sh
-go run ./cmd/client -url http://localhost:8080/ingest -interval 2s
-```
-
-#### Step99. レコード数の確認
-```sh
-curl http://localhost:8080/count
-```
-
-
-
-
-
-
-
-
-
-
-#### ターミナル1: サーバ起動
-```sh
-go run ./cmd/server -addr :8080 -log ./received_requests.jsonl
-```
-
-#### ターミナル2: クライアント起動（2秒おきに送信）
-```sh
-go run ./cmd/client -url http://localhost:8080/api/data -interval 2s
-```
-
 # 環境準備 (Ubuntuの例)
+#### Step0. Goのインストール
+```sh
+sudo apt update
+sudo apt install -y golang
+```
+
+
 #### Step1. MySQL インストールと起動確認
 
 ```sh
@@ -89,15 +57,36 @@ SHOW TABLES;
 EXIT;
 ```
 
-#### Step3. Go プロジェクト側の準備（ドライバ追加）
+#### Step3. Gitからレポジトリをクローンする
+```sh
+git clone https://github.com/khara-NewRelic/http-logger-app.git
+cd http-logger-app
+```
+
+#### Step4. Go プロジェクト側の準備（ドライバ追加）
 プロジェクトルート（go.mod があるディレクトリ）に移動し、go-sql-driver/mysql を導入します（Go 1.25 以上が前提です）。
 ```sh
-cd /path/to/http-logger-app
 go mod tidy
 go get github.com/go-sql-driver/mysql
 ```
 
-internal/store/store.go、internal/store/mysql_store.go、cmd/server/main.go、cmd/client/main.go が配置されている状態で、一度ビルドが通るか確認します。
+
+
+#### Step5. ツールの起動
+##### Step5-1. MySQLモードでサーバを起動
 ```sh
-go build ./...
+go run ./cmd/server \
+  -addr :8080 \
+  -storage mysql \
+  -dsn 'appuser:StrongPassword123!@tcp(127.0.0.1:3306)/request_logs?parseTime=true&charset=utf8mb4'
+```
+
+##### Step5-2. クライアントを起動して定期送信
+```sh
+go run ./cmd/client -url http://localhost:8080/ingest -interval 2s
+```
+
+##### Step5-99. レコード数の確認
+```sh
+curl http://localhost:8080/count
 ```
